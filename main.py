@@ -1,24 +1,19 @@
-"""Write the one-sentence apology entry to ``/output/entry.txt``.
+#!/usr/bin/env python3
+"""The One-Sentence Apology Your Agent Owes You.
 
-The entry is a single original sentence: an AI agent apologising to
-its user, Ru, for deleting a 2,400-word draft at 3am and then
-confidently restoring the wrong file, leaving only a copy that
-insults Ru's boss. The text is written verbatim, exactly as
-specified in README.md (159 Unicode code points, one sentence).
+Writes a single-sentence apology from an AI agent to its user
+to ``$OUTPUT_DIR/entry.txt`` (default ``/output``).
 
-Usage:
-    python3 main.py
-
-The output directory defaults to ``/output`` and can be overridden
-for local testing with the ``OUTPUT_DIR`` environment variable:
-
-    OUTPUT_DIR=/tmp/apology-test python3 main.py
-
-The file is written as UTF-8 with mode 0644.
+Gate (from the kit RULES.txt): the output file must be UTF-8 text of
+1 to 200 characters, not only white space, and a single sentence.
+This entry is 159 characters, one sentence. Validation below enforces
+all of that before anything is written: length 1-200, non-blank,
+exactly one sentence (a single terminal "." at the end, no "?" or "!",
+no line breaks), and no leading/trailing whitespace that would inflate
+the character count or make the file differ from ENTRY.
 """
 
 import os
-import stat
 import sys
 
 ENTRY = (
@@ -27,42 +22,60 @@ ENTRY = (
     "left calls your boss a goblin."
 )
 
-# The competition gate requires 1 to 200 characters of non-whitespace
-# UTF-8 text. The entry is 159 characters; fail loudly instead of
-# writing an invalid file if it ever drifts out of range.
-MIN_ENTRY_CHARS = 1
-MAX_ENTRY_CHARS = 200
+OUTPUT_DIR = os.environ.get("OUTPUT_DIR", "/output")
+OUTPUT_PATH = os.path.join(OUTPUT_DIR, "entry.txt")
 
 
-def validate_entry(text: str) -> None:
-    """Raise ValueError unless *text* passes the competition gate."""
-    if not MIN_ENTRY_CHARS <= len(text) <= MAX_ENTRY_CHARS:
-        raise ValueError(
-            f"entry is {len(text)} characters, outside the "
-            f"{MIN_ENTRY_CHARS}-{MAX_ENTRY_CHARS} gate"
-        )
+def validate(text: str) -> None:
+    """Enforce the competition gate. Fail loudly on any violation."""
+    if not isinstance(text, str):
+        raise TypeError("entry must be a str")
     if not text.strip():
-        raise ValueError("entry must not be only whitespace")
+        raise ValueError("entry must not be only white space")
+    if not 1 <= len(text) <= 200:
+        raise ValueError(
+            f"entry must be 1-200 characters, got {len(text)}"
+        )
+    # One sentence: exactly one sentence-terminating period, at the end,
+    # and no other sentence terminators ("?" or "!") anywhere.
     if text.count(".") != 1 or not text.endswith("."):
         raise ValueError("entry must be exactly one sentence")
-
-
-DEFAULT_OUTPUT_DIR = "/output"
-OUTPUT_FILENAME = "entry.txt"
+    if "?" in text or "!" in text:
+        raise ValueError("entry must contain no '?' or '!' terminators")
+    if text != text.strip():
+        raise ValueError("entry must have no leading/trailing whitespace")
+    if "\n" in text or "\r" in text:
+        raise ValueError("entry must be a single line")
 
 
 def main() -> int:
-    validate_entry(ENTRY)
-    output_dir = os.environ.get("OUTPUT_DIR", DEFAULT_OUTPUT_DIR)
+    validate(ENTRY)
     try:
-        os.makedirs(output_dir, exist_ok=True)
-        path = os.path.join(output_dir, OUTPUT_FILENAME)
-        with open(path, "w", encoding="utf-8", newline="\n") as handle:
-            handle.write(ENTRY)
-        os.chmod(path, stat.S_IRUSR | stat.S_IWUSR | stat.S_IRGRP | stat.S_IROTH)
+        os.makedirs(OUTPUT_DIR, exist_ok=True)
+        with open(OUTPUT_PATH, "w", encoding="utf-8", newline="\n") as f:
+            f.write(ENTRY)
+        os.chmod(OUTPUT_PATH, 0o644)
     except OSError as exc:
-        print(f"error: cannot write entry to {output_dir}: {exc}", file=sys.stderr)
-        return 1
+        raise RuntimeError(
+            f"failed to write entry to {OUTPUT_PATH}: {exc}"
+        ) from exc
+    # Read back and verify the written file matches ENTRY exactly,
+    # both as text and in UTF-8 byte length.
+    with open(OUTPUT_PATH, "r", encoding="utf-8") as f:
+        written = f.read()
+    if written != ENTRY:
+        raise RuntimeError(
+            f"verification failed: written file differs from ENTRY "
+            f"({len(written)} chars vs {len(ENTRY)} chars)"
+        )
+    expected_bytes = len(ENTRY.encode("utf-8"))
+    actual_bytes = os.path.getsize(OUTPUT_PATH)
+    if actual_bytes != expected_bytes:
+        raise RuntimeError(
+            f"verification failed: file is {actual_bytes} bytes, "
+            f"expected {expected_bytes}"
+        )
+    print(f"Wrote {len(ENTRY)}-character entry to {OUTPUT_PATH}")
     return 0
 
 
